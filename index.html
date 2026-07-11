@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Khata — Personal & Business Ledger</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#A13D3D">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Khata">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="manifest" href="manifest.json">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Zilla+Slab:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --paper:#F6F1E4; --paper-dark:#EDE5D0; --rule-red:#A13D3D; --rule-red-soft:#C97C7C;
+    --ink:#25313E; --ink-soft:#5B6572; --income:#3F7859; --income-bg:#E4EFE7;
+    --expense:#B5533C; --expense-bg:#F5E7E0; --gold:#B8912A; --muted:#8B7E6A;
+    --card:#FFFDF8; --border:#DED2B4;
+  }
+  *{box-sizing:border-box;}
+  body{margin:0;background:var(--paper);color:var(--ink);font-family:'IBM Plex Sans',sans-serif;
+    background-image:linear-gradient(var(--paper-dark) 1px, transparent 1px);
+    background-size:100% 42px; min-height:100vh; padding-bottom:env(safe-area-inset-bottom);}
+  .app{max-width:980px;margin:0 auto;padding:28px 20px 60px;}
+  header.top{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:3px double var(--rule-red);
+    padding-bottom:14px;margin-bottom:22px;position:relative;}
+  .title-block h1{font-family:'Zilla Slab',serif;font-weight:700;font-size:30px;margin:0;}
+  .title-block p{margin:2px 0 0;color:var(--muted);font-size:12px;letter-spacing:0.5px;text-transform:uppercase;}
+  .sync-pill{font-size:11px;padding:4px 10px;border-radius:12px;font-weight:500;display:flex;align-items:center;gap:5px;}
+  .sync-pill.online{background:var(--income-bg);color:var(--income);}
+  .sync-pill.offline{background:var(--expense-bg);color:var(--expense);}
+  .dot{width:7px;height:7px;border-radius:50%;background:currentColor;}
+
+  nav.tabs{display:flex;gap:2px;margin-bottom:20px;border-bottom:1px solid var(--border);overflow-x:auto;}
+  nav.tabs button{font-family:'IBM Plex Sans',sans-serif;font-weight:500;font-size:14px;background:none;border:none;
+    padding:10px 14px;cursor:pointer;color:var(--ink-soft);border-bottom:3px solid transparent;margin-bottom:-1px;white-space:nowrap;}
+  nav.tabs button.active{color:var(--ink);border-bottom-color:var(--rule-red);font-weight:600;}
+
+  .card{background:var(--card);border:1px solid var(--border);border-radius:6px;padding:20px;margin-bottom:18px;position:relative;box-shadow:0 1px 2px rgba(37,49,62,0.04);}
+  .card.ledger{padding-left:26px;}
+  .card.ledger::before{content:"";position:absolute;left:16px;top:0;bottom:0;width:1.5px;background:var(--rule-red-soft);}
+  h2.section-title{font-family:'Zilla Slab',serif;font-size:18px;margin:0 0 14px;display:flex;align-items:center;gap:8px;}
+  h2.section-title .idx{color:var(--rule-red);font-family:'IBM Plex Mono',monospace;font-size:14px;}
+
+  .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;}
+  .grid2{display:grid;grid-template-columns:repeat(2,1fr);gap:14px;}
+  @media(max-width:680px){.grid3{grid-template-columns:1fr;}.grid2{grid-template-columns:1fr;}}
+
+  .stat{background:var(--paper);border:1px solid var(--border);border-radius:6px;padding:14px 16px;}
+  .stat .label{font-size:12px;text-transform:uppercase;letter-spacing:0.6px;color:var(--muted);}
+  .stat .value{font-family:'IBM Plex Mono',monospace;font-size:22px;font-weight:600;margin-top:4px;}
+  .stat.income .value{color:var(--income);} .stat.expense .value{color:var(--expense);}
+
+  label{display:block;font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:5px;margin-top:12px;}
+  label:first-child{margin-top:0;}
+  input,select,textarea{width:100%;font-family:'IBM Plex Sans',sans-serif;font-size:14px;padding:9px 10px;
+    border:1px solid var(--border);border-radius:4px;background:var(--paper);color:var(--ink);}
+  input:focus,select:focus,textarea:focus{outline:2px solid var(--rule-red-soft);outline-offset:0;}
+
+  .toggle-row{display:flex;gap:8px;}
+  .toggle-btn{flex:1;padding:9px;border:1px solid var(--border);border-radius:4px;background:var(--paper);cursor:pointer;font-size:14px;font-weight:500;color:var(--ink-soft);text-align:center;}
+  .toggle-btn.selected.scope-personal{background:#E9E2F2;border-color:#8A6FB0;color:#5B3E85;}
+  .toggle-btn.selected.scope-business{background:#DDEAF0;border-color:#3E7C97;color:#25566B;}
+  .toggle-btn.selected.type-income{background:var(--income-bg);border-color:var(--income);color:var(--income);}
+  .toggle-btn.selected.type-expense{background:var(--expense-bg);border-color:var(--expense);color:var(--expense);}
+
+  button.submit{margin-top:18px;width:100%;background:var(--rule-red);color:#fff;border:none;padding:12px;border-radius:4px;font-size:15px;font-weight:600;cursor:pointer;font-family:'Zilla Slab',serif;}
+  button.submit:hover{background:#8A3232;}
+  button.link-btn{background:none;border:none;color:var(--rule-red);cursor:pointer;font-size:13px;text-decoration:underline;padding:0;margin-top:14px;}
+
+  table{width:100%;border-collapse:collapse;font-size:14px;}
+  thead th{text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:0.5px;color:var(--muted);padding:6px 8px;border-bottom:2px solid var(--border);}
+  tbody td{padding:9px 8px;border-bottom:1px solid var(--border);vertical-align:top;}
+  tbody tr:hover{background:var(--paper);}
+  .amt{font-family:'IBM Plex Mono',monospace;font-weight:600;text-align:right;}
+  .amt.income{color:var(--income);} .amt.expense{color:var(--expense);}
+  .tag{display:inline-block;font-size:11px;padding:2px 7px;border-radius:10px;font-weight:500;}
+  .tag.personal{background:#E9E2F2;color:#5B3E85;} .tag.business{background:#DDEAF0;color:#25566B;}
+  .del-btn{background:none;border:none;color:var(--muted);cursor:pointer;font-size:16px;padding:2px 6px;}
+  .del-btn:hover{color:var(--expense);}
+  .filters{display:flex;gap:10px;margin-bottom:14px;flex-wrap:wrap;}
+  .filters select{width:auto;min-width:140px;}
+  .bar-row{display:flex;align-items:center;gap:10px;margin-bottom:9px;}
+  .bar-label{width:130px;font-size:13px;color:var(--ink-soft);flex-shrink:0;}
+  .bar-track{flex:1;height:9px;background:var(--paper);border-radius:5px;overflow:hidden;border:1px solid var(--border);}
+  .bar-fill{height:100%;border-radius:5px;}
+  .bar-fill.personal{background:#8A6FB0;} .bar-fill.business{background:#3E7C97;}
+  .bar-amt{width:90px;text-align:right;font-family:'IBM Plex Mono',monospace;font-size:12.5px;color:var(--ink-soft);flex-shrink:0;}
+  .empty{text-align:center;padding:30px 10px;color:var(--muted);font-size:14px;}
+  .toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--paper);padding:10px 18px;border-radius:5px;font-size:13px;opacity:0;transition:opacity 0.25s;pointer-events:none;z-index:50;}
+  .toast.show{opacity:1;}
+  .center-screen{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px;}
+  .auth-card{max-width:380px;width:100%;}
+  .error-text{color:var(--expense);font-size:13px;margin-top:8px;}
+  .muted-note{color:var(--muted);font-size:12px;margin-top:14px;line-height:1.5;}
+  .spinner{border:3px solid var(--border);border-top-color:var(--rule-red);border-radius:50%;width:26px;height:26px;animation:spin 0.8s linear infinite;margin:0 auto;}
+  @keyframes spin{to{transform:rotate(360deg);}}
+</style>
+</head>
+<body>
+
+<div id="config-screen" class="center-screen" style="display:none;">
+  <div class="card ledger auth-card">
+    <h2 class="section-title"><span class="idx">01</span> Connect your data store</h2>
+    <p style="font-size:13px;color:var(--ink-soft);line-height:1.5;">Paste your Firebase project config below (from the Firebase Console → Project Settings → General → Your apps → SDK setup). This links the app to your own free database so your entries sync across devices.</p>
+    <label>Firebase config (JSON)</label>
+    <textarea id="config-input" rows="8" placeholder='{"apiKey":"...","authDomain":"...","projectId":"...","storageBucket":"...","messagingSenderId":"...","appId":"..."}'></textarea>
+    <button class="submit" id="config-save">Save & Continue</button>
+    <div class="error-text" id="config-error"></div>
+  </div>
+</div>
+
+<div id="auth-screen" class="center-screen" style="display:none;">
+  <div class="card ledger auth-card">
+    <h2 class="section-title"><span class="idx">02</span> <span id="auth-title">Sign in</span></h2>
+    <label>Email</label>
+    <input type="email" id="auth-email" placeholder="you@example.com">
+    <label>Password</label>
+    <input type="password" id="auth-password" placeholder="At least 6 characters">
+    <button class="submit" id="auth-submit">Sign In</button>
+    <button class="link-btn" id="auth-toggle">Need an account? Sign up instead</button>
+    <div class="error-text" id="auth-error"></div>
+    <p class="muted-note">Use the same email and password on Windows and iPhone — that's what links your data across both.</p>
+  </div>
+</div>
+
+<div id="loading-screen" class="center-screen">
+  <div class="spinner"></div>
+</div>
+
+<div class="app" id="main-app" style="display:none;">
+  <header class="top">
+    <div class="title-block">
+      <h1>Khata</h1>
+      <p>Personal &amp; Business Ledger</p>
+    </div>
+    <div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px;">
+      <div class="sync-pill online" id="sync-pill"><span class="dot"></span><span id="sync-text">Synced</span></div>
+      <button class="link-btn" id="signout-btn" style="margin:0;">Sign out</button>
+    </div>
+  </header>
+
+  <nav class="tabs" id="tabs">
+    <button data-tab="overview" class="active">Overview</button>
+    <button data-tab="add">Add Entry</button>
+    <button data-tab="entries">All Entries</button>
+  </nav>
+
+  <div id="tab-overview"></div>
+  <div id="tab-add" style="display:none;"></div>
+  <div id="tab-entries" style="display:none;"></div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.13.0/firebase-app.js";
+import {
+  getAuth, onAuthStateChanged, createUserWithEmailAndPassword,
+  signInWithEmailAndPassword, signOut
+} from "https://www.gstatic.com/firebasejs/10.13.0/firebase-auth.js";
+import {
+  getFirestore, collection, addDoc, deleteDoc, doc, onSnapshot,
+  query, orderBy, serverTimestamp, enableIndexedDbPersistence
+} from "https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore.js";
+
+const CATEGORIES = {
+  personal: { expense: ["Home","Medical","Transport","Savings & Investments","Other"], income: ["Salary / Wages","Other Income"] },
+  business: { expense: ["Rent","Salary (Staff)","Utilities","GST","Bank Charges","Debts / Loan Repayment","Transport","Logistics","Other"], income: ["Sales (UPI)","Sales (Cash)","Other Income"] }
+};
+const PAYMENT_MODES = ["Cash","UPI","Bank Transfer","Card","Other"];
+
+let entries = [];
+let currentTab = "overview";
+let entryScope = "personal";
+let entryType = "expense";
+let isSignup = false;
+let app, auth, db, unsubscribe;
+
+function showToast(msg){
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.classList.add('show');
+  setTimeout(()=>t.classList.remove('show'), 1800);
+}
+function fmt(n){ return '₹' + Number(n).toLocaleString('en-IN', {minimumFractionDigits:2, maximumFractionDigits:2}); }
+function show(id){ document.querySelectorAll('.center-screen, #main-app').forEach(el=>el.style.display='none'); document.getElementById(id).style.display = id==='main-app' ? 'block' : 'flex'; }
+
+// ---- Firebase config bootstrap ----
+function getStoredConfig(){
+  try{ return JSON.parse(localStorage.getItem('khata_firebase_config') || 'null'); }catch(e){ return null; }
+}
+
+function initFirebase(config){
+  app = initializeApp(config);
+  auth = getAuth(app);
+  db = getFirestore(app);
+  enableIndexedDbPersistence(db).catch(()=>{ /* offline persistence unavailable, non-fatal */ });
+  onAuthStateChanged(auth, (user) => {
+    if(user){
+      show('main-app');
+      listenToEntries(user.uid);
+    } else {
+      show('auth-screen');
+    }
+  });
+}
+
+const storedConfig = getStoredConfig();
+if(storedConfig){
+  try{ initFirebase(storedConfig); }
+  catch(e){ show('config-screen'); }
+} else {
+  show('config-screen');
+}
+
+document.getElementById('config-save').addEventListener('click', () => {
+  const raw = document.getElementById('config-input').value.trim();
+  const errEl = document.getElementById('config-error');
+  try{
+    const parsed = JSON.parse(raw);
+    if(!parsed.apiKey || !parsed.projectId){ throw new Error('Missing required fields'); }
+    localStorage.setItem('khata_firebase_config', JSON.stringify(parsed));
+    errEl.textContent = '';
+    initFirebase(parsed);
+  }catch(e){
+    errEl.textContent = 'That doesn\'t look like a valid Firebase config. Copy the whole object from your Firebase Console.';
+  }
+});
+
+// ---- Auth ----
+document.getElementById('auth-toggle').addEventListener('click', () => {
+  isSignup = !isSignup;
+  document.getElementById('auth-title').textContent = isSignup ? 'Create account' : 'Sign in';
+  document.getElementById('auth-submit').textContent = isSignup ? 'Sign Up' : 'Sign In';
+  document.getElementById('auth-toggle').textContent = isSignup ? 'Already have an account? Sign in' : 'Need an account? Sign up instead';
+});
+
+document.getElementById('auth-submit').addEventListener('click', async () => {
+  const email = document.getElementById('auth-email').value.trim();
+  const password = document.getElementById('auth-password').value;
+  const errEl = document.getElementById('auth-error');
+  errEl.textContent = '';
+  try{
+    if(isSignup){ await createUserWithEmailAndPassword(auth, email, password); }
+    else { await signInWithEmailAndPassword(auth, email, password); }
+  }catch(e){
+    errEl.textContent = e.message.replace('Firebase: ','');
+  }
+});
+
+document.getElementById('signout-btn').addEventListener('click', async () => {
+  if(unsubscribe) unsubscribe();
+  await signOut(auth);
+});
+
+// ---- Firestore live sync ----
+function listenToEntries(uid){
+  const q = query(collection(db, 'users', uid, 'entries'), orderBy('date', 'desc'));
+  if(unsubscribe) unsubscribe();
+  unsubscribe = onSnapshot(q,
+    (snap) => {
+      entries = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      document.getElementById('sync-pill').className = 'sync-pill online';
+      document.getElementById('sync-text').textContent = 'Synced';
+      render();
+    },
+    (err) => {
+      document.getElementById('sync-pill').className = 'sync-pill offline';
+      document.getElementById('sync-text').textContent = 'Offline';
+    }
+  );
+}
+
+async function addEntryToStore(entry){
+  const uid = auth.currentUser.uid;
+  await addDoc(collection(db, 'users', uid, 'entries'), { ...entry, createdAt: serverTimestamp() });
+}
+async function deleteEntryFromStore(id){
+  const uid = auth.currentUser.uid;
+  await deleteDoc(doc(db, 'users', uid, 'entries', id));
+}
+
+// ---- UI rendering (same ledger design as before) ----
+function switchTab(tab){
+  currentTab = tab;
+  document.querySelectorAll('nav.tabs button').forEach(b=>b.classList.toggle('active', b.dataset.tab===tab));
+  ['overview','add','entries'].forEach(t=>{ document.getElementById('tab-'+t).style.display = (t===tab)?'block':'none'; });
+  render();
+}
+
+function renderOverview(){
+  const el = document.getElementById('tab-overview');
+  const totalIncome = entries.filter(e=>e.type==='income').reduce((s,e)=>s+Number(e.amount),0);
+  const totalExpense = entries.filter(e=>e.type==='expense').reduce((s,e)=>s+Number(e.amount),0);
+  const net = totalIncome - totalExpense;
+  const personalNet = entries.filter(e=>e.scope==='personal').reduce((s,e)=>s+(e.type==='income'?1:-1)*Number(e.amount),0);
+  const businessNet = entries.filter(e=>e.scope==='business').reduce((s,e)=>s+(e.type==='income'?1:-1)*Number(e.amount),0);
+  function catBreakdown(scope){
+    const map = {};
+    entries.filter(e=>e.scope===scope && e.type==='expense').forEach(e=>{ map[e.category]=(map[e.category]||0)+Number(e.amount); });
+    return Object.entries(map).sort((a,b)=>b[1]-a[1]);
+  }
+  const persCats = catBreakdown('personal'), busCats = catBreakdown('business');
+  const persMax = Math.max(1, ...persCats.map(c=>c[1])), busMax = Math.max(1, ...busCats.map(c=>c[1]));
+  const recent = [...entries].sort((a,b)=> new Date(b.date)-new Date(a.date)).slice(0,6);
+
+  el.innerHTML = `
+    <div class="grid3">
+      <div class="stat income"><div class="label">Total Income</div><div class="value">${fmt(totalIncome)}</div></div>
+      <div class="stat expense"><div class="label">Total Expense</div><div class="value">${fmt(totalExpense)}</div></div>
+      <div class="stat"><div class="label">Net Balance</div><div class="value" style="color:${net>=0?'var(--income)':'var(--expense)'}">${fmt(net)}</div></div>
+    </div>
+    <div class="grid2">
+      <div class="card ledger"><h2 class="section-title"><span class="idx">01</span> Personal Net</h2>
+        <div class="value" style="font-family:'IBM Plex Mono',monospace;font-size:26px;color:${personalNet>=0?'var(--income)':'var(--expense)'}">${fmt(personalNet)}</div></div>
+      <div class="card ledger"><h2 class="section-title"><span class="idx">02</span> Business Net</h2>
+        <div class="value" style="font-family:'IBM Plex Mono',monospace;font-size:26px;color:${businessNet>=0?'var(--income)':'var(--expense)'}">${fmt(businessNet)}</div></div>
+    </div>
+    <div class="grid2">
+      <div class="card ledger"><h2 class="section-title"><span class="idx">03</span> Personal Spend by Category</h2>
+        ${persCats.length ? persCats.map(([cat,amt])=>`<div class="bar-row"><div class="bar-label">${cat}</div><div class="bar-track"><div class="bar-fill personal" style="width:${(amt/persMax*100).toFixed(0)}%"></div></div><div class="bar-amt">${fmt(amt)}</div></div>`).join('') : '<div class="empty">No personal expenses yet</div>'}</div>
+      <div class="card ledger"><h2 class="section-title"><span class="idx">04</span> Business Spend by Category</h2>
+        ${busCats.length ? busCats.map(([cat,amt])=>`<div class="bar-row"><div class="bar-label">${cat}</div><div class="bar-track"><div class="bar-fill business" style="width:${(amt/busMax*100).toFixed(0)}%"></div></div><div class="bar-amt">${fmt(amt)}</div></div>`).join('') : '<div class="empty">No business expenses yet</div>'}</div>
+    </div>
+    <div class="card ledger"><h2 class="section-title"><span class="idx">05</span> Recent Entries</h2>
+      ${recent.length ? `<table><thead><tr><th>Date</th><th>Scope</th><th>Category</th><th>Mode</th><th style="text-align:right;">Amount</th></tr></thead><tbody>
+        ${recent.map(e=>`<tr><td>${e.date}</td><td><span class="tag ${e.scope}">${e.scope}</span></td><td>${e.category}</td><td>${e.mode}</td><td class="amt ${e.type}">${e.type==='income'?'+':'−'}${fmt(e.amount)}</td></tr>`).join('')}
+      </tbody></table>` : '<div class="empty">No entries yet — add your first one.</div>'}
+    </div>`;
+}
+
+function renderAdd(){
+  const el = document.getElementById('tab-add');
+  const cats = CATEGORIES[entryScope][entryType];
+  el.innerHTML = `
+    <div class="card ledger">
+      <h2 class="section-title"><span class="idx">＋</span> New Entry</h2>
+      <label>Scope</label>
+      <div class="toggle-row">
+        <button type="button" class="toggle-btn scope-personal ${entryScope==='personal'?'selected':''}" data-scope="personal">Personal</button>
+        <button type="button" class="toggle-btn scope-business ${entryScope==='business'?'selected':''}" data-scope="business">Business</button>
+      </div>
+      <label>Type</label>
+      <div class="toggle-row">
+        <button type="button" class="toggle-btn type-income ${entryType==='income'?'selected':''}" data-type="income">Income</button>
+        <button type="button" class="toggle-btn type-expense ${entryType==='expense'?'selected':''}" data-type="expense">Expense</button>
+      </div>
+      <div class="grid2">
+        <div><label>Category</label><select id="f-category">${cats.map(c=>`<option value="${c}">${c}</option>`).join('')}</select></div>
+        <div><label>Payment Mode</label><select id="f-mode">${PAYMENT_MODES.map(m=>`<option value="${m}">${m}</option>`).join('')}</select></div>
+      </div>
+      <div class="grid2">
+        <div><label>Amount (₹)</label><input type="number" id="f-amount" step="0.01" min="0" placeholder="0.00"></div>
+        <div><label>Date</label><input type="date" id="f-date"></div>
+      </div>
+      <label>Notes (optional)</label>
+      <textarea id="f-notes" rows="2" placeholder="e.g. Eco-print saree order, dyeing supplies..."></textarea>
+      <button class="submit" id="f-submit">Add to Ledger</button>
+    </div>`;
+  document.getElementById('f-date').value = new Date().toISOString().slice(0,10);
+  el.querySelectorAll('[data-scope]').forEach(b=>b.addEventListener('click', ()=>{ entryScope=b.dataset.scope; entryType='expense'; renderAdd(); }));
+  el.querySelectorAll('[data-type]').forEach(b=>b.addEventListener('click', ()=>{ entryType=b.dataset.type; renderAdd(); }));
+  document.getElementById('f-submit').addEventListener('click', async ()=>{
+    const amount = parseFloat(document.getElementById('f-amount').value);
+    const date = document.getElementById('f-date').value;
+    if(!amount || amount<=0){ showToast('Enter a valid amount'); return; }
+    if(!date){ showToast('Pick a date'); return; }
+    const entry = { scope: entryScope, type: entryType, category: document.getElementById('f-category').value,
+      mode: document.getElementById('f-mode').value, amount, date, notes: document.getElementById('f-notes').value.trim() };
+    try{
+      await addEntryToStore(entry);
+      showToast('Entry added');
+      document.getElementById('f-amount').value=''; document.getElementById('f-notes').value='';
+      switchTab('overview');
+    }catch(e){ showToast('Could not save — check your connection'); }
+  });
+}
+
+function renderEntries(){
+  const el = document.getElementById('tab-entries');
+  const scopeFilter = el.dataset.scope || 'all', typeFilter = el.dataset.type || 'all';
+  let list = [...entries].sort((a,b)=> new Date(b.date)-new Date(a.date));
+  if(scopeFilter!=='all') list = list.filter(e=>e.scope===scopeFilter);
+  if(typeFilter!=='all') list = list.filter(e=>e.type===typeFilter);
+  el.innerHTML = `
+    <div class="card ledger">
+      <h2 class="section-title"><span class="idx">≡</span> All Entries</h2>
+      <div class="filters">
+        <select id="filt-scope"><option value="all">All scopes</option><option value="personal" ${scopeFilter==='personal'?'selected':''}>Personal</option><option value="business" ${scopeFilter==='business'?'selected':''}>Business</option></select>
+        <select id="filt-type"><option value="all">All types</option><option value="income" ${typeFilter==='income'?'selected':''}>Income</option><option value="expense" ${typeFilter==='expense'?'selected':''}>Expense</option></select>
+      </div>
+      ${list.length ? `<table><thead><tr><th>Date</th><th>Scope</th><th>Category</th><th>Mode</th><th>Notes</th><th style="text-align:right;">Amount</th><th></th></tr></thead><tbody>
+        ${list.map(e=>`<tr><td>${e.date}</td><td><span class="tag ${e.scope}">${e.scope}</span></td><td>${e.category}</td><td>${e.mode}</td><td style="color:var(--muted);font-size:13px;">${e.notes||'—'}</td><td class="amt ${e.type}">${e.type==='income'?'+':'−'}${fmt(e.amount)}</td><td><button class="del-btn" data-id="${e.id}" title="Delete">✕</button></td></tr>`).join('')}
+      </tbody></table>` : '<div class="empty">No entries match this filter.</div>'}
+    </div>`;
+  document.getElementById('filt-scope').addEventListener('change', (ev)=>{ el.dataset.scope=ev.target.value; renderEntries(); });
+  document.getElementById('filt-type').addEventListener('change', (ev)=>{ el.dataset.type=ev.target.value; renderEntries(); });
+  el.querySelectorAll('.del-btn').forEach(b=>b.addEventListener('click', async ()=>{
+    try{ await deleteEntryFromStore(b.dataset.id); showToast('Entry deleted'); }
+    catch(e){ showToast('Could not delete — check your connection'); }
+  }));
+}
+
+function render(){
+  if(currentTab==='overview') renderOverview();
+  else if(currentTab==='add') renderAdd();
+  else if(currentTab==='entries') renderEntries();
+}
+
+document.getElementById('tabs').addEventListener('click', (ev)=>{ if(ev.target.tagName==='BUTTON') switchTab(ev.target.dataset.tab); });
+
+window.addEventListener('online', ()=>{ document.getElementById('sync-pill').className='sync-pill online'; document.getElementById('sync-text').textContent='Synced'; });
+window.addEventListener('offline', ()=>{ document.getElementById('sync-pill').className='sync-pill offline'; document.getElementById('sync-text').textContent='Offline — will sync later'; });
+
+if('serviceWorker' in navigator){
+  window.addEventListener('load', ()=>{ navigator.serviceWorker.register('sw.js').catch(()=>{}); });
+}
+</script>
+</body>
+</html>
