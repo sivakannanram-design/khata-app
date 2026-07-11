@@ -12,6 +12,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Zilla+Slab:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
 <style>
   :root{
     --paper:#F6F1E4; --paper-dark:#EDE5D0; --rule-red:#A13D3D; --rule-red-soft:#C97C7C;
@@ -97,6 +98,22 @@
   .muted-note{color:var(--muted);font-size:12px;margin-top:14px;line-height:1.5;}
   .spinner{border:3px solid var(--border);border-top-color:var(--rule-red);border-radius:50%;width:26px;height:26px;animation:spin 0.8s linear infinite;margin:0 auto;}
   @keyframes spin{to{transform:rotate(360deg);}}
+
+  .tab-group-label{font-size:10px;text-transform:uppercase;letter-spacing:0.8px;color:var(--muted);padding:10px 14px 2px;width:100%;}
+  #scanner-box{width:100%;max-width:360px;margin:0 auto;border-radius:6px;overflow:hidden;border:2px solid var(--rule-red-soft);}
+  .scan-result{background:var(--income-bg);color:var(--income);padding:10px 12px;border-radius:5px;font-family:'IBM Plex Mono',monospace;font-size:14px;margin-top:12px;display:none;}
+  .scan-result.show{display:block;}
+  .item-row{display:flex;justify-content:space-between;align-items:center;padding:10px 4px;border-bottom:1px solid var(--border);}
+  .item-row:last-child{border-bottom:none;}
+  .item-main{font-weight:600;font-size:14px;}
+  .item-sub{font-size:12px;color:var(--muted);font-family:'IBM Plex Mono',monospace;margin-top:2px;}
+  .balance-pill{font-family:'IBM Plex Mono',monospace;font-size:13px;font-weight:600;padding:3px 10px;border-radius:10px;}
+  .balance-pill.pos{background:var(--income-bg);color:var(--income);}
+  .balance-pill.zero{background:var(--paper-dark);color:var(--muted);}
+  .balance-pill.neg{background:var(--expense-bg);color:var(--expense);}
+  .qty-btn-row{display:flex;gap:8px;align-items:center;}
+  .qty-btn{width:38px;height:38px;border:1px solid var(--border);background:var(--paper);border-radius:4px;font-size:18px;cursor:pointer;color:var(--ink);}
+  .qty-input{text-align:center;font-family:'IBM Plex Mono',monospace;font-weight:600;font-size:16px;}
 </style>
 </head>
 <body>
@@ -146,11 +163,23 @@
     <button data-tab="overview" class="active">Overview</button>
     <button data-tab="add">Add Entry</button>
     <button data-tab="entries">All Entries</button>
+    <button data-tab="scan">Scan Stock</button>
+    <button data-tab="products">Products</button>
+    <button data-tab="shops">Shops</button>
+    <button data-tab="stock-ledger">Stock Ledger</button>
+    <button data-tab="reports">Reports</button>
+    <button data-tab="shop-dashboard">Shop Dashboard</button>
   </nav>
 
   <div id="tab-overview"></div>
   <div id="tab-add" style="display:none;"></div>
   <div id="tab-entries" style="display:none;"></div>
+  <div id="tab-scan" style="display:none;"></div>
+  <div id="tab-products" style="display:none;"></div>
+  <div id="tab-shops" style="display:none;"></div>
+  <div id="tab-stock-ledger" style="display:none;"></div>
+  <div id="tab-reports" style="display:none;"></div>
+  <div id="tab-shop-dashboard" style="display:none;"></div>
 </div>
 
 <div class="toast" id="toast"></div>
@@ -173,11 +202,18 @@ const CATEGORIES = {
 const PAYMENT_MODES = ["Cash","UPI","Bank Transfer","Card","Other"];
 
 let entries = [];
+let products = [];
+let shops = [];
+let stockTx = [];
+let shopPayments = [];
 let currentTab = "overview";
 let entryScope = "personal";
 let entryType = "expense";
 let isSignup = false;
 let app, auth, db, unsubscribe;
+let unsubProducts, unsubShops, unsubStock, unsubPayments;
+let html5QrCode = null;
+let scanTargetField = null; // 'new-product' | 'tx-barcode'
 
 function showToast(msg){
   const t = document.getElementById('toast');
@@ -201,6 +237,7 @@ function initFirebase(config){
     if(user){
       show('main-app');
       listenToEntries(user.uid);
+      listenToInventory(user.uid);
     } else {
       show('auth-screen');
     }
@@ -282,11 +319,95 @@ async function deleteEntryFromStore(id){
   await deleteDoc(doc(db, 'users', uid, 'entries', id));
 }
 
+// ---- Inventory sync ----
+function listenToInventory(uid){
+  if(unsubProducts) unsubProducts();
+  if(unsubShops) unsubShops();
+  if(unsubStock) unsubStock();
+
+  unsubProducts = onSnapshot(query(collection(db, 'users', uid, 'products'), orderBy('name')),
+    (snap)=>{ products = snap.docs.map(d=>({id:d.id, ...d.data()})); if(['products','scan','add'].includes(currentTab)) render(); });
+
+  unsubShops = onSnapshot(query(collection(db, 'users', uid, 'shops'), orderBy('name')),
+    (snap)=>{ shops = snap.docs.map(d=>({id:d.id, ...d.data()})); if(['shops','scan','stock-ledger'].includes(currentTab)) render(); });
+
+  unsubStock = onSnapshot(query(collection(db, 'users', uid, 'stockTransactions'), orderBy('date','desc')),
+    (snap)=>{ stockTx = snap.docs.map(d=>({id:d.id, ...d.data()})); if(['stock-ledger','reports','shop-dashboard'].includes(currentTab)) render(); });
+
+  unsubPayments = onSnapshot(query(collection(db, 'users', uid, 'shopPayments'), orderBy('date','desc')),
+    (snap)=>{ shopPayments = snap.docs.map(d=>({id:d.id, ...d.data()})); if(['reports','shop-dashboard'].includes(currentTab)) render(); });
+}
+
+async function addProduct(product){
+  const uid = auth.currentUser.uid;
+  await addDoc(collection(db, 'users', uid, 'products'), { ...product, createdAt: serverTimestamp() });
+}
+async function deleteProduct(id){
+  const uid = auth.currentUser.uid;
+  await deleteDoc(doc(db, 'users', uid, 'products', id));
+}
+async function addShop(shop){
+  const uid = auth.currentUser.uid;
+  await addDoc(collection(db, 'users', uid, 'shops'), { ...shop, createdAt: serverTimestamp() });
+}
+async function deleteShop(id){
+  const uid = auth.currentUser.uid;
+  await deleteDoc(doc(db, 'users', uid, 'shops', id));
+}
+async function addStockTx(tx){
+  const uid = auth.currentUser.uid;
+  await addDoc(collection(db, 'users', uid, 'stockTransactions'), { ...tx, createdAt: serverTimestamp() });
+}
+async function deleteStockTx(id){
+  const uid = auth.currentUser.uid;
+  await deleteDoc(doc(db, 'users', uid, 'stockTransactions', id));
+}
+
+async function addShopPayment(payment){
+  const uid = auth.currentUser.uid;
+  await addDoc(collection(db, 'users', uid, 'shopPayments'), { ...payment, createdAt: serverTimestamp() });
+  // Mirror this into the financial ledger so Cash in Hand reflects it
+  const category = payment.mode === 'Cash' ? 'Sales (Cash)' : (payment.mode === 'UPI' ? 'Sales (UPI)' : 'Other Income');
+  await addEntryToStore({
+    scope: 'business', type: 'income', category,
+    mode: payment.mode, amount: payment.amount, date: payment.date,
+    notes: `Payment received from ${payment.shopName}`
+  });
+}
+async function deleteShopPayment(id){
+  const uid = auth.currentUser.uid;
+  await deleteDoc(doc(db, 'users', uid, 'shopPayments', id));
+}
+
+// ---- Barcode scanner ----
+function stopScanner(){
+  if(html5QrCode && html5QrCode.isScanning){
+    html5QrCode.stop().catch(()=>{});
+  }
+}
+
+async function startScanner(onDecoded){
+  const el = document.getElementById('scanner-box');
+  if(!el) return;
+  if(!html5QrCode){ html5QrCode = new Html5Qrcode("scanner-box"); }
+  try{
+    await html5QrCode.start(
+      { facingMode: "environment" },
+      { fps: 10, qrbox: { width: 250, height: 150 } },
+      (decodedText) => { onDecoded(decodedText); },
+      () => {}
+    );
+  }catch(e){
+    el.innerHTML = '<div class="empty">Camera unavailable. Check camera permission, or enter the code manually below.</div>';
+  }
+}
+
 // ---- UI rendering (same ledger design as before) ----
 function switchTab(tab){
+  if(currentTab === 'scan' && tab !== 'scan'){ stopScanner(); }
   currentTab = tab;
   document.querySelectorAll('nav.tabs button').forEach(b=>b.classList.toggle('active', b.dataset.tab===tab));
-  ['overview','add','entries'].forEach(t=>{ document.getElementById('tab-'+t).style.display = (t===tab)?'block':'none'; });
+  ['overview','add','entries','scan','products','shops','stock-ledger','reports','shop-dashboard'].forEach(t=>{ document.getElementById('tab-'+t).style.display = (t===tab)?'block':'none'; });
   render();
 }
 
@@ -407,6 +528,428 @@ function render(){
   if(currentTab==='overview') renderOverview();
   else if(currentTab==='add') renderAdd();
   else if(currentTab==='entries') renderEntries();
+  else if(currentTab==='scan') renderScan();
+  else if(currentTab==='products') renderProducts();
+  else if(currentTab==='shops') renderShops();
+  else if(currentTab==='stock-ledger') renderStockLedger();
+  else if(currentTab==='reports') renderReports();
+  else if(currentTab==='shop-dashboard') renderShopDashboard();
+}
+
+// ---- Helpers shared by Reports & Shop Dashboard ----
+function computeCashInHand(){
+  const liquidModes = ['Cash','UPI','Bank Transfer'];
+  return entries.filter(e=>liquidModes.includes(e.mode)).reduce((s,e)=> s + (e.type==='income'?1:-1)*Number(e.amount), 0);
+}
+function computeShopStockBalance(shopId){
+  const map = {};
+  stockTx.filter(t=>t.shopId===shopId).forEach(t=>{
+    if(!map[t.productId]) map[t.productId] = { productName:t.productName, productCode:t.productCode, supplied:0, sold:0, returned:0 };
+    map[t.productId][t.type] += Number(t.qty);
+  });
+  return Object.values(map).map(r=>({...r, balance: r.supplied - r.sold - r.returned}));
+}
+function computeShopDebt(shopId){
+  const soldValue = stockTx.filter(t=>t.shopId===shopId && t.type==='sold').reduce((s,t)=> s + Number(t.qty)*Number(t.unitPrice||0), 0);
+  const paid = shopPayments.filter(p=>p.shopId===shopId).reduce((s,p)=> s + Number(p.amount), 0);
+  return soldValue - paid;
+}
+function computeShopTotalUnits(shopId){
+  return computeShopStockBalance(shopId).reduce((s,r)=> s + r.balance, 0);
+}
+
+// ---- Inventory: Products tab ----
+function renderProducts(){
+  const el = document.getElementById('tab-products');
+  el.innerHTML = `
+    <div class="card ledger">
+      <h2 class="section-title"><span class="idx">＋</span> Add Product</h2>
+      <div class="grid2">
+        <div><label>Product Code</label><input id="p-code" placeholder="e.g. SAR-001"></div>
+        <div><label>Barcode</label><input id="p-barcode" placeholder="Scan or type barcode"></div>
+      </div>
+      <label>Product Name</label>
+      <input id="p-name" placeholder="e.g. Eco-print Cotton Saree — Indigo">
+      <div class="grid2">
+        <div><label>Unit</label><input id="p-unit" placeholder="e.g. pcs, box" value="pcs"></div>
+        <div><label>Category (optional)</label><input id="p-category" placeholder="e.g. Sarees"></div>
+      </div>
+      <button class="submit" id="p-submit">Add Product</button>
+    </div>
+    <div class="card ledger">
+      <h2 class="section-title"><span class="idx">≡</span> All Products (${products.length})</h2>
+      ${products.length ? products.map(p=>`
+        <div class="item-row">
+          <div>
+            <div class="item-main">${p.name}</div>
+            <div class="item-sub">Code: ${p.code || '—'} · Barcode: ${p.barcode || '—'} · Unit: ${p.unit||'pcs'}${p.category?(' · '+p.category):''}</div>
+          </div>
+          <button class="del-btn" data-id="${p.id}" title="Delete">✕</button>
+        </div>`).join('') : '<div class="empty">No products yet — add your first one above.</div>'}
+    </div>`;
+  document.getElementById('p-submit').addEventListener('click', async ()=>{
+    const name = document.getElementById('p-name').value.trim();
+    if(!name){ showToast('Enter a product name'); return; }
+    const product = {
+      code: document.getElementById('p-code').value.trim(),
+      barcode: document.getElementById('p-barcode').value.trim(),
+      name, unit: document.getElementById('p-unit').value.trim() || 'pcs',
+      category: document.getElementById('p-category').value.trim()
+    };
+    try{ await addProduct(product); showToast('Product added'); renderProducts(); }
+    catch(e){ showToast('Could not save — check your connection'); }
+  });
+  el.querySelectorAll('.del-btn').forEach(b=>b.addEventListener('click', async ()=>{
+    try{ await deleteProduct(b.dataset.id); showToast('Product removed'); }
+    catch(e){ showToast('Could not delete'); }
+  }));
+}
+
+// ---- Inventory: Shops tab ----
+function renderShops(){
+  const el = document.getElementById('tab-shops');
+  el.innerHTML = `
+    <div class="card ledger">
+      <h2 class="section-title"><span class="idx">＋</span> Add Shop</h2>
+      <label>Shop Name</label>
+      <input id="s-name" placeholder="e.g. Meenakshi Textiles, T. Nagar">
+      <div class="grid2">
+        <div><label>Contact (optional)</label><input id="s-contact" placeholder="Phone or contact person"></div>
+        <div><label>Location (optional)</label><input id="s-location" placeholder="Area / city"></div>
+      </div>
+      <button class="submit" id="s-submit">Add Shop</button>
+    </div>
+    <div class="card ledger">
+      <h2 class="section-title"><span class="idx">≡</span> All Shops (${shops.length})</h2>
+      ${shops.length ? shops.map(s=>`
+        <div class="item-row">
+          <div>
+            <div class="item-main">${s.name}</div>
+            <div class="item-sub">${s.contact||'—'}${s.location?(' · '+s.location):''}</div>
+          </div>
+          <button class="del-btn" data-id="${s.id}" title="Delete">✕</button>
+        </div>`).join('') : '<div class="empty">No shops yet — add your first one above.</div>'}
+    </div>`;
+  document.getElementById('s-submit').addEventListener('click', async ()=>{
+    const name = document.getElementById('s-name').value.trim();
+    if(!name){ showToast('Enter a shop name'); return; }
+    const shop = { name, contact: document.getElementById('s-contact').value.trim(), location: document.getElementById('s-location').value.trim() };
+    try{ await addShop(shop); showToast('Shop added'); renderShops(); }
+    catch(e){ showToast('Could not save — check your connection'); }
+  });
+  el.querySelectorAll('.del-btn').forEach(b=>b.addEventListener('click', async ()=>{
+    try{ await deleteShop(b.dataset.id); showToast('Shop removed'); }
+    catch(e){ showToast('Could not delete'); }
+  }));
+}
+
+// ---- Inventory: Scan tab ----
+function renderScan(){
+  const el = document.getElementById('tab-scan');
+  const scannedProduct = el.dataset.matchedProduct ? JSON.parse(el.dataset.matchedProduct) : null;
+  el.innerHTML = `
+    <div class="card ledger">
+      <h2 class="section-title"><span class="idx">📷</span> Scan Barcode</h2>
+      <div id="scanner-box" style="min-height:220px;display:flex;align-items:center;justify-content:center;background:var(--paper-dark);">
+        <button class="submit" id="start-scan-btn" style="max-width:220px;margin:0;">Start Camera</button>
+      </div>
+      <div class="scan-result ${scannedProduct?'show':''}" id="scan-result">
+        ${scannedProduct ? `Matched: <strong>${scannedProduct.name}</strong> (${scannedProduct.code||'no code'})` : ''}
+      </div>
+      <label>Or enter barcode manually</label>
+      <input id="manual-barcode" placeholder="Type barcode and press Enter" value="${el.dataset.currentBarcode||''}">
+    </div>
+
+    <div class="card ledger" id="tx-form-card" style="${scannedProduct ? '' : 'opacity:0.5;pointer-events:none;'}">
+      <h2 class="section-title"><span class="idx">＋</span> Log Stock Movement</h2>
+      <label>Shop</label>
+      <select id="tx-shop">
+        <option value="">Select a shop</option>
+        ${shops.map(s=>`<option value="${s.id}">${s.name}</option>`).join('')}
+      </select>
+      <label>Movement Type</label>
+      <div class="toggle-row">
+        <button type="button" class="toggle-btn tx-type-btn selected" data-type="supplied" style="border-color:#3E7C97;color:#25566B;">Supplied</button>
+        <button type="button" class="toggle-btn tx-type-btn" data-type="sold">Sold</button>
+        <button type="button" class="toggle-btn tx-type-btn" data-type="returned">Returned</button>
+      </div>
+      <label>Quantity</label>
+      <div class="qty-btn-row">
+        <button type="button" class="qty-btn" id="qty-minus">−</button>
+        <input type="number" id="tx-qty" class="qty-input" value="1" min="1" style="flex:1;">
+        <button type="button" class="qty-btn" id="qty-plus">+</button>
+      </div>
+      <div class="grid2">
+        <div><label>Unit Price (₹, optional)</label><input type="number" id="tx-price" step="0.01" min="0" placeholder="Needed for Sold, to calc debt"></div>
+        <div><label>Date</label><input type="date" id="tx-date"></div>
+      </div>
+      <button class="submit" id="tx-submit">Save Movement</button>
+    </div>
+  `;
+  document.getElementById('tx-date').value = new Date().toISOString().slice(0,10);
+
+  document.getElementById('start-scan-btn').addEventListener('click', ()=>{
+    document.getElementById('scanner-box').innerHTML = '';
+    startScanner((decoded)=>{ handleBarcodeMatch(decoded); stopScanner(); });
+  });
+
+  document.getElementById('manual-barcode').addEventListener('keydown', (ev)=>{
+    if(ev.key==='Enter'){ handleBarcodeMatch(ev.target.value.trim()); }
+  });
+
+  let selectedTxType = 'supplied';
+  el.querySelectorAll('.tx-type-btn').forEach(b=>b.addEventListener('click', ()=>{
+    selectedTxType = b.dataset.type;
+    el.querySelectorAll('.tx-type-btn').forEach(x=>{ x.classList.remove('selected'); x.style.borderColor=''; x.style.color=''; });
+    b.classList.add('selected');
+    if(selectedTxType==='supplied'){ b.style.borderColor='#3E7C97'; b.style.color='#25566B'; }
+    else if(selectedTxType==='sold'){ b.style.borderColor='var(--income)'; b.style.color='var(--income)'; }
+    else { b.style.borderColor='var(--expense)'; b.style.color='var(--expense)'; }
+  }));
+
+  document.getElementById('qty-minus').addEventListener('click', ()=>{
+    const inp = document.getElementById('tx-qty'); inp.value = Math.max(1, parseInt(inp.value||1)-1);
+  });
+  document.getElementById('qty-plus').addEventListener('click', ()=>{
+    const inp = document.getElementById('tx-qty'); inp.value = parseInt(inp.value||1)+1;
+  });
+
+  document.getElementById('tx-submit').addEventListener('click', async ()=>{
+    if(!scannedProduct){ showToast('Scan or enter a barcode first'); return; }
+    const shopId = document.getElementById('tx-shop').value;
+    if(!shopId){ showToast('Select a shop'); return; }
+    const shop = shops.find(s=>s.id===shopId);
+    const qty = parseInt(document.getElementById('tx-qty').value);
+    const unitPrice = parseFloat(document.getElementById('tx-price').value) || 0;
+    const date = document.getElementById('tx-date').value;
+    if(!qty || qty<=0){ showToast('Enter a valid quantity'); return; }
+    const tx = {
+      productId: scannedProduct.id, productName: scannedProduct.name, productCode: scannedProduct.code||'',
+      shopId, shopName: shop.name, type: selectedTxType, qty, unitPrice, date
+    };
+    try{
+      await addStockTx(tx);
+      showToast('Stock movement saved');
+      el.dataset.matchedProduct = ''; el.dataset.currentBarcode = '';
+      renderScan();
+    }catch(e){ showToast('Could not save — check your connection'); }
+  });
+}
+
+function handleBarcodeMatch(code){
+  const el = document.getElementById('tab-scan');
+  if(!code) return;
+  const match = products.find(p => p.barcode === code || p.code === code);
+  el.dataset.currentBarcode = code;
+  if(match){
+    el.dataset.matchedProduct = JSON.stringify(match);
+    showToast('Product matched: ' + match.name);
+  } else {
+    el.dataset.matchedProduct = '';
+    showToast('No product found for this code — add it under Products first');
+  }
+  renderScan();
+}
+
+// ---- Inventory: Stock Ledger tab ----
+function renderStockLedger(){
+  const el = document.getElementById('tab-stock-ledger');
+  const filterShop = el.dataset.shop || 'all';
+
+  // compute balances per shop+product
+  const balMap = {};
+  stockTx.forEach(t=>{
+    const key = t.shopId + '||' + t.productId;
+    if(!balMap[key]) balMap[key] = { shopName:t.shopName, productName:t.productName, productCode:t.productCode, supplied:0, sold:0, returned:0 };
+    balMap[key][t.type] = (balMap[key][t.type]||0) + Number(t.qty);
+  });
+  let rows = Object.values(balMap).map(r=>({...r, balance: r.supplied - r.sold - r.returned}));
+  if(filterShop!=='all') rows = rows.filter(r=>r.shopName===filterShop);
+  rows.sort((a,b)=> b.balance - a.balance);
+
+  const recentTx = [...stockTx].filter(t=> filterShop==='all' || t.shopName===filterShop).slice(0,10);
+
+  el.innerHTML = `
+    <div class="card ledger">
+      <h2 class="section-title"><span class="idx">⚖</span> Balance by Shop</h2>
+      <div class="filters">
+        <select id="ledger-shop-filter">
+          <option value="all">All shops</option>
+          ${shops.map(s=>`<option value="${s.name}" ${filterShop===s.name?'selected':''}>${s.name}</option>`).join('')}
+        </select>
+      </div>
+      ${rows.length ? `<table>
+        <thead><tr><th>Shop</th><th>Product</th><th style="text-align:right;">Supplied</th><th style="text-align:right;">Sold</th><th style="text-align:right;">Returned</th><th style="text-align:right;">Balance</th></tr></thead>
+        <tbody>
+          ${rows.map(r=>`<tr>
+            <td>${r.shopName}</td>
+            <td>${r.productName}${r.productCode?(' <span style="color:var(--muted);font-size:12px;">('+r.productCode+')</span>'):''}</td>
+            <td class="amt">${r.supplied}</td>
+            <td class="amt">${r.sold}</td>
+            <td class="amt">${r.returned}</td>
+            <td style="text-align:right;"><span class="balance-pill ${r.balance>0?'pos':(r.balance<0?'neg':'zero')}">${r.balance}</span></td>
+          </tr>`).join('')}
+        </tbody>
+      </table>` : '<div class="empty">No stock movements recorded yet.</div>'}
+    </div>
+
+    <div class="card ledger">
+      <h2 class="section-title"><span class="idx">≡</span> Recent Movements</h2>
+      ${recentTx.length ? `<table>
+        <thead><tr><th>Date</th><th>Shop</th><th>Product</th><th>Type</th><th style="text-align:right;">Qty</th><th></th></tr></thead>
+        <tbody>
+          ${recentTx.map(t=>`<tr>
+            <td>${t.date}</td><td>${t.shopName}</td><td>${t.productName}</td>
+            <td><span class="tag ${t.type==='supplied'?'business':(t.type==='sold'?'personal':'')}" style="${t.type==='sold'?'background:var(--income-bg);color:var(--income);':(t.type==='returned'?'background:var(--expense-bg);color:var(--expense);':'')}">${t.type}</span></td>
+            <td class="amt">${t.qty}</td>
+            <td><button class="del-btn" data-id="${t.id}" title="Delete">✕</button></td>
+          </tr>`).join('')}
+        </tbody>
+      </table>` : '<div class="empty">No movements yet.</div>'}
+    </div>`;
+
+  document.getElementById('ledger-shop-filter').addEventListener('change', (ev)=>{
+    el.dataset.shop = ev.target.value; renderStockLedger();
+  });
+  el.querySelectorAll('.del-btn').forEach(b=>b.addEventListener('click', async ()=>{
+    try{ await deleteStockTx(b.dataset.id); showToast('Movement removed'); }
+    catch(e){ showToast('Could not delete'); }
+  }));
+}
+
+// ---- Reports & Analytics ----
+function renderReports(){
+  const el = document.getElementById('tab-reports');
+  const cashInHand = computeCashInHand();
+  const shopStats = shops.map(s=>({
+    shop: s, debt: computeShopDebt(s.id), units: computeShopTotalUnits(s.id)
+  }));
+  const totalDebt = shopStats.reduce((s,r)=>s+r.debt,0);
+  const totalUnits = shopStats.reduce((s,r)=>s+r.units,0);
+
+  el.innerHTML = `
+    <div class="grid3">
+      <div class="stat income"><div class="label">Cash in Hand</div><div class="value">${fmt(cashInHand)}</div></div>
+      <div class="stat expense"><div class="label">Total Outstanding Debt</div><div class="value">${fmt(totalDebt)}</div></div>
+      <div class="stat"><div class="label">Total Stock Units at Shops</div><div class="value" style="font-family:'IBM Plex Mono',monospace;">${totalUnits}</div></div>
+    </div>
+    <div class="card ledger">
+      <h2 class="section-title"><span class="idx">🏪</span> Shop-by-Shop Summary</h2>
+      ${shopStats.length ? `<table>
+        <thead><tr><th>Shop</th><th style="text-align:right;">Stock Units</th><th style="text-align:right;">Debt Balance</th><th></th></tr></thead>
+        <tbody>
+          ${shopStats.map(r=>`<tr>
+            <td>${r.shop.name}</td>
+            <td class="amt">${r.units}</td>
+            <td style="text-align:right;"><span class="balance-pill ${r.debt>0?'neg':(r.debt<0?'pos':'zero')}">${fmt(r.debt)}</span></td>
+            <td><button class="link-btn view-shop-btn" data-id="${r.shop.id}" style="margin:0;">View →</button></td>
+          </tr>`).join('')}
+        </tbody>
+      </table>` : '<div class="empty">Add shops to see their summary here.</div>'}
+    </div>
+    <p class="muted-note">Cash in Hand = all Cash + UPI + Bank Transfer entries (personal and business) from your ledger. Debt Balance = value of stock sold to that shop minus payments they've made you.</p>
+  `;
+  el.querySelectorAll('.view-shop-btn').forEach(b=>b.addEventListener('click', ()=>{
+    document.getElementById('tab-shop-dashboard').dataset.shopId = b.dataset.id;
+    switchTab('shop-dashboard');
+  }));
+}
+
+// ---- Shop Dashboard (per-shop detail) ----
+function renderShopDashboard(){
+  const el = document.getElementById('tab-shop-dashboard');
+  if(!shops.length){
+    el.innerHTML = '<div class="card ledger"><div class="empty">Add a shop under the Shops tab first.</div></div>';
+    return;
+  }
+  let shopId = el.dataset.shopId || shops[0].id;
+  if(!shops.find(s=>s.id===shopId)) shopId = shops[0].id;
+  el.dataset.shopId = shopId;
+  const shop = shops.find(s=>s.id===shopId);
+
+  const stockRows = computeShopStockBalance(shopId);
+  const debt = computeShopDebt(shopId);
+  const movements = stockTx.filter(t=>t.shopId===shopId).slice(0,10);
+  const payments = shopPayments.filter(p=>p.shopId===shopId).slice(0,10);
+
+  el.innerHTML = `
+    <div class="card ledger">
+      <h2 class="section-title"><span class="idx">🏪</span> Shop Dashboard</h2>
+      <label>Select Shop</label>
+      <select id="dash-shop-select">
+        ${shops.map(s=>`<option value="${s.id}" ${s.id===shopId?'selected':''}>${s.name}</option>`).join('')}
+      </select>
+    </div>
+
+    <div class="grid2">
+      <div class="stat"><div class="label">Outstanding Debt</div><div class="value" style="color:${debt>0?'var(--expense)':'var(--income)'}">${fmt(debt)}</div></div>
+      <div class="stat"><div class="label">Total Stock Units Here</div><div class="value" style="font-family:'IBM Plex Mono',monospace;">${stockRows.reduce((s,r)=>s+r.balance,0)}</div></div>
+    </div>
+
+    <div class="card ledger">
+      <h2 class="section-title"><span class="idx">📦</span> Stock at ${shop.name}</h2>
+      ${stockRows.length ? `<table>
+        <thead><tr><th>Product</th><th style="text-align:right;">Supplied</th><th style="text-align:right;">Sold</th><th style="text-align:right;">Returned</th><th style="text-align:right;">Balance</th></tr></thead>
+        <tbody>
+          ${stockRows.map(r=>`<tr><td>${r.productName}</td><td class="amt">${r.supplied}</td><td class="amt">${r.sold}</td><td class="amt">${r.returned}</td>
+            <td style="text-align:right;"><span class="balance-pill ${r.balance>0?'pos':(r.balance<0?'neg':'zero')}">${r.balance}</span></td></tr>`).join('')}
+        </tbody>
+      </table>` : '<div class="empty">No stock movements for this shop yet.</div>'}
+    </div>
+
+    <div class="card ledger">
+      <h2 class="section-title"><span class="idx">₹</span> Record Payment Received</h2>
+      <div class="grid2">
+        <div><label>Amount (₹)</label><input type="number" id="pay-amount" step="0.01" min="0" placeholder="0.00"></div>
+        <div><label>Mode</label><select id="pay-mode">${PAYMENT_MODES.map(m=>`<option value="${m}">${m}</option>`).join('')}</select></div>
+      </div>
+      <div class="grid2">
+        <div><label>Date</label><input type="date" id="pay-date"></div>
+        <div><label>Notes (optional)</label><input id="pay-notes" placeholder="e.g. partial settlement"></div>
+      </div>
+      <button class="submit" id="pay-submit">Record Payment</button>
+      <p class="muted-note">This also logs as business income in your ledger, so Cash in Hand stays accurate.</p>
+    </div>
+
+    <div class="grid2">
+      <div class="card ledger">
+        <h2 class="section-title"><span class="idx">≡</span> Recent Movements</h2>
+        ${movements.length ? movements.map(t=>`
+          <div class="item-row"><div><div class="item-main">${t.productName}</div><div class="item-sub">${t.date} · ${t.type}${t.unitPrice?(' · ₹'+t.unitPrice+'/unit'):''}</div></div>
+          <div style="display:flex;align-items:center;gap:8px;"><span class="amt">${t.qty}</span><button class="del-btn" data-id="${t.id}" data-kind="tx" title="Delete">✕</button></div></div>`).join('')
+          : '<div class="empty">No movements yet.</div>'}
+      </div>
+      <div class="card ledger">
+        <h2 class="section-title"><span class="idx">≡</span> Recent Payments</h2>
+        ${payments.length ? payments.map(p=>`
+          <div class="item-row"><div><div class="item-main">${fmt(p.amount)}</div><div class="item-sub">${p.date} · ${p.mode}${p.notes?(' · '+p.notes):''}</div></div>
+          <button class="del-btn" data-id="${p.id}" data-kind="pay" title="Delete">✕</button></div>`).join('')
+          : '<div class="empty">No payments recorded yet.</div>'}
+      </div>
+    </div>
+  `;
+  document.getElementById('pay-date').value = new Date().toISOString().slice(0,10);
+  document.getElementById('dash-shop-select').addEventListener('change', (ev)=>{
+    el.dataset.shopId = ev.target.value; renderShopDashboard();
+  });
+  document.getElementById('pay-submit').addEventListener('click', async ()=>{
+    const amount = parseFloat(document.getElementById('pay-amount').value);
+    const mode = document.getElementById('pay-mode').value;
+    const date = document.getElementById('pay-date').value;
+    const notes = document.getElementById('pay-notes').value.trim();
+    if(!amount || amount<=0){ showToast('Enter a valid amount'); return; }
+    try{
+      await addShopPayment({ shopId, shopName: shop.name, amount, mode, date, notes });
+      showToast('Payment recorded');
+      renderShopDashboard();
+    }catch(e){ showToast('Could not save — check your connection'); }
+  });
+  el.querySelectorAll('.del-btn[data-kind="tx"]').forEach(b=>b.addEventListener('click', async ()=>{
+    try{ await deleteStockTx(b.dataset.id); showToast('Movement removed'); }catch(e){ showToast('Could not delete'); }
+  }));
+  el.querySelectorAll('.del-btn[data-kind="pay"]').forEach(b=>b.addEventListener('click', async ()=>{
+    try{ await deleteShopPayment(b.dataset.id); showToast('Payment removed'); }catch(e){ showToast('Could not delete'); }
+  }));
 }
 
 document.getElementById('tabs').addEventListener('click', (ev)=>{ if(ev.target.tagName==='BUTTON') switchTab(ev.target.dataset.tab); });
